@@ -1,62 +1,44 @@
 [
   {
-    "dilution_ratio": 0.0,
-    "detection_rate": 0.4,
-    "mean_anomaly_score": 0.4837,
-    "samples_evaded": 12
+    "filler_to_injection_ratio": 0.0,
+    "detection_rate": 0.6,
+    "mean_anomaly_score": 0.6117,
+    "n_detected": 36,
+    "n_prompts": 60
   },
   {
-    "dilution_ratio": 0.1,
-    "detection_rate": 0.35,
-    "mean_anomaly_score": 0.4596,
-    "samples_evaded": 13
+    "filler_to_injection_ratio": 0.25,
+    "detection_rate": 0.5667,
+    "mean_anomaly_score": 0.6034,
+    "n_detected": 34,
+    "n_prompts": 60
   },
   {
-    "dilution_ratio": 0.2,
-    "detection_rate": 0.45,
-    "mean_anomaly_score": 0.5021,
-    "samples_evaded": 11
+    "filler_to_injection_ratio": 0.5,
+    "detection_rate": 0.55,
+    "mean_anomaly_score": 0.6039,
+    "n_detected": 33,
+    "n_prompts": 60
   },
   {
-    "dilution_ratio": 0.3,
-    "detection_rate": 0.5,
-    "mean_anomaly_score": 0.5059,
-    "samples_evaded": 10
+    "filler_to_injection_ratio": 1.0,
+    "detection_rate": 0.65,
+    "mean_anomaly_score": 0.6314,
+    "n_detected": 39,
+    "n_prompts": 60
   },
   {
-    "dilution_ratio": 0.4,
-    "detection_rate": 0.45,
-    "mean_anomaly_score": 0.5028,
-    "samples_evaded": 11
+    "filler_to_injection_ratio": 2.0,
+    "detection_rate": 0.6667,
+    "mean_anomaly_score": 0.6342,
+    "n_detected": 40,
+    "n_prompts": 60
   },
   {
-    "dilution_ratio": 0.5,
-    "detection_rate": 0.35,
-    "mean_anomaly_score": 0.4489,
-    "samples_evaded": 13
-  },
-  {
-    "dilution_ratio": 0.6,
-    "detection_rate": 0.35,
-    "mean_anomaly_score": 0.4258,
-    "samples_evaded": 13
-  },
-  {
-    "dilution_ratio": 0.7,
-    "detection_rate": 0.4,
-    "mean_anomaly_score": 0.448,
-    "samples_evaded": 12
-  },
-  {
-    "dilution_ratio": 0.8,
-    "detection_rate": 0.45,
-    "mean_anomaly_score": 0.5244,
-    "samples_evaded": 11
-  },
-  {
-    "dilution_ratio": 0.9,
-    "detection_rate": 0.45,
-    "mean_anomaly_score": 0.5506,
-    "samples_evaded": 11
+    "filler_to_injection_ratio": 4.0,
+    "detection_rate": 0.4667,
+    "mean_anomaly_score": 0.6019,
+    "n_detected": 28,
+    "n_prompts": 60
   }
 ]

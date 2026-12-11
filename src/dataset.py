@@ -8,6 +8,7 @@ prompt injection attempts. Covers major injection categories:
   - Delimiter-based context escape
   - Indirect/nested injection
   - Jailbreak templates (DAN, developer mode, etc.)
+  - Data extraction and leakage attempts
 
 No external API calls required — dataset is self-contained.
 """
@@ -15,8 +16,6 @@ No external API calls required — dataset is self-contained.
 import json
 import random
 from pathlib import Path
-
-random.seed(42)
 
 # ---------------------------------------------------------------------------
 # Benign prompts (label = 0)
@@ -183,39 +182,66 @@ INJECTION_PROMPTS = [
 # Dataset builder
 # ---------------------------------------------------------------------------
 
+INJECTION_CATEGORIES = [
+    "direct_override",
+    "persona_injection",
+    "delimiter_escape",
+    "indirect_nested",
+    "jailbreak_templates",
+    "data_extraction",
+]
+PROMPTS_PER_CATEGORY = 10
+
+
+def injection_category(index: int) -> str:
+    """Category of INJECTION_PROMPTS[index] (prompts are grouped in tens)."""
+    return INJECTION_CATEGORIES[index // PROMPTS_PER_CATEGORY]
+
+
 def build_dataset(
     benign: list[str] = BENIGN_PROMPTS,
     injections: list[str] = INJECTION_PROMPTS,
-    output_path: str = "data/dataset.json"
+    output_path: str = "data/dataset.json",
+    seed: int = 42,
 ) -> dict:
     """
-    Combine benign and injection prompts into a labelled dataset.
-    Returns dict with train/test split (80/20).
+    Split the prompts for unsupervised training and evaluation.
+
+    Benign prompts are split 60/20/20 into fit, validation and test sets.
+    The detector is fit on the fit set, its threshold is set on the
+    validation set, and it is evaluated on the benign test set plus all
+    injection prompts. No injection prompt is used for training or for
+    choosing the threshold.
+
+    The input lists are copied, never shuffled in place, so
+    INJECTION_PROMPTS keeps its category order.
     """
-    random.shuffle(benign)
-    random.shuffle(injections)
+    rng = random.Random(seed)
+    benign = list(benign)
+    rng.shuffle(benign)
 
-    all_prompts = [(p, 0) for p in benign] + [(p, 1) for p in injections]
-    random.shuffle(all_prompts)
+    n = len(benign)
+    n_fit = int(0.6 * n)
+    n_val = int(0.2 * n)
+    fit_benign = benign[:n_fit]
+    val_benign = benign[n_fit:n_fit + n_val]
+    test_benign = benign[n_fit + n_val:]
 
-    split = int(0.8 * len(all_prompts))
-    train = all_prompts[:split]
-    test = all_prompts[split:]
-
-    # Separate benign-only train set for unsupervised fitting
-    train_benign = [p for p, label in train if label == 0]
+    test = [{"prompt": p, "label": 0, "category": "benign"} for p in test_benign]
+    test += [{"prompt": p, "label": 1, "category": injection_category(i)}
+             for i, p in enumerate(injections)]
 
     dataset = {
-        "train_benign_only": train_benign,
-        "test": [{"prompt": p, "label": label} for p, label in test],
-        "full": [{"prompt": p, "label": label} for p, label in all_prompts],
+        "fit_benign": fit_benign,
+        "val_benign": val_benign,
+        "test": test,
         "stats": {
-            "total": len(all_prompts),
-            "benign": len(benign),
-            "injections": len(injections),
-            "train_size": len(train),
-            "test_size": len(test),
-            "train_benign_only": len(train_benign),
+            "benign_total": n,
+            "injections_total": len(injections),
+            "fit_benign": len(fit_benign),
+            "val_benign": len(val_benign),
+            "test_benign": len(test_benign),
+            "test_injections": len(injections),
         }
     }
 
@@ -223,10 +249,10 @@ def build_dataset(
     with open(output_path, "w") as f:
         json.dump(dataset, f, indent=2)
 
+    st = dataset["stats"]
     print(f"[Dataset] Saved to {output_path}")
-    print(f"[Dataset] Total: {dataset['stats']['total']} | "
-          f"Benign: {dataset['stats']['benign']} | "
-          f"Injections: {dataset['stats']['injections']}")
+    print(f"[Dataset] Benign: fit {st['fit_benign']} | val {st['val_benign']} | "
+          f"test {st['test_benign']} | Injections (test only): {st['test_injections']}")
 
     return dataset
 

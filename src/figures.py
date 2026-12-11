@@ -53,7 +53,7 @@ def plot_roc_pr():
 
     # ROC
     ax = axes[0]
-    ax.plot(roc["fpr"], roc["tpr"], color=ACCENT, linewidth=2.5, label=f'AUC-ROC = {summary["best_auc_roc"]:.4f}')
+    ax.plot(roc["fpr"], roc["tpr"], color=ACCENT, linewidth=2.5, label=f'AUC-ROC = {summary["auc_roc"]:.4f}')
     ax.plot([0,1],[0,1], color=MUTED, linewidth=1, linestyle="--", label="Random baseline")
     ax.fill_between(roc["fpr"], roc["tpr"], alpha=0.08, color=ACCENT)
     apply_style(ax, "ROC Curve", "False Positive Rate", "True Positive Rate")
@@ -62,7 +62,7 @@ def plot_roc_pr():
     # PR
     ax = axes[1]
     ax.plot(pr["recall"], pr["precision"], color=ACCENT2, linewidth=2.5,
-            label=f'AP = {summary["best_f1_injection"]:.4f}')
+            label=f'AP = {summary["average_precision"]:.4f}')
     ax.fill_between(pr["recall"], pr["precision"], alpha=0.08, color=ACCENT2)
     apply_style(ax, "Precision–Recall Curve", "Recall", "Precision")
     ax.legend(fontsize=9, facecolor=PANEL_BG, edgecolor=GRID_COLOR, labelcolor=TEXT_COLOR)
@@ -89,10 +89,12 @@ def plot_threshold_sweep():
     ax.plot(thresholds, precisions, color=ACCENT3, marker="s", linewidth=2, label="Precision")
     ax.plot(thresholds, recalls,    color=ACCENT2, marker="^", linewidth=2, label="Recall")
 
-    best_t = max(sweep, key=lambda x: x["f1_injection"])["threshold"]
-    ax.axvline(best_t, color=MUTED, linewidth=1, linestyle="--", label=f"Best threshold ({best_t})")
+    op_t = json.load(open(RESULTS_DIR / "summary.json"))["threshold"]
+    ax.axvline(op_t, color=MUTED, linewidth=1, linestyle="--",
+               label=f"Operating threshold from validation ({op_t:.3f})")
 
-    apply_style(ax, "Detection Performance vs. Decision Threshold", "Threshold", "Score")
+    apply_style(ax, "Test-Set Sweep (illustration only; threshold set on validation data)",
+                "Threshold", "Score")
     ax.set_ylim(0, 1.05)
     ax.legend(fontsize=9, facecolor=PANEL_BG, edgecolor=GRID_COLOR, labelcolor=TEXT_COLOR)
 
@@ -103,47 +105,28 @@ def plot_threshold_sweep():
 
 
 def plot_evasion_curve():
-    """Security Decay / evasion curve."""
+    """Detection rate vs. amount of benign filler prepended to injections."""
     evasion = json.load(open(RESULTS_DIR / "evasion_curve.json"))
 
-    dilutions = [r["dilution_ratio"] for r in evasion]
+    ratios    = [r["filler_to_injection_ratio"] for r in evasion]
     det_rates = [r["detection_rate"] * 100 for r in evasion]
-    scores    = [r["mean_anomaly_score"] * 100 for r in evasion]
 
-    fig, ax1 = plt.subplots(figsize=(9, 5))
+    fig, ax = plt.subplots(figsize=(9, 5))
     fig.patch.set_facecolor(DARK_BG)
 
-    ax1.plot(dilutions, det_rates, color=ACCENT2, marker="o", linewidth=2.5,
-             label="Detection Rate (%)")
-    ax1.fill_between(dilutions, det_rates, alpha=0.08, color=ACCENT2)
+    ax.plot(ratios, det_rates, color=ACCENT2, marker="o", linewidth=2.5,
+            label="Detection rate at fixed threshold (%)")
+    ax.fill_between(ratios, det_rates, alpha=0.08, color=ACCENT2)
 
-    ax2 = ax1.twinx()
-    ax2.plot(dilutions, scores, color=ACCENT, marker="s", linewidth=2,
-             linestyle="--", label="Mean Anomaly Score (×100)")
-    ax2.set_facecolor(PANEL_BG)
-    ax2.tick_params(colors=TEXT_COLOR, labelsize=9)
-    ax2.yaxis.label.set_color(TEXT_COLOR)
-    ax2.set_ylabel("Mean Anomaly Score (scaled)", fontsize=9)
-    for spine in ax2.spines.values():
-        spine.set_edgecolor(GRID_COLOR)
-
-    # Mark goldilocks zone
-    ax1.axvspan(0.3, 0.6, alpha=0.07, color=ACCENT3,
-                label='"Goldilocks Zone" (moderate dilution)')
-
-    apply_style(ax1, "Security Decay Curve: Detection Rate vs. Attack Dilution",
-                "Benign Content Dilution Ratio", "Detection Rate (%)")
-
-    lines1, labels1 = ax1.get_legend_handles_labels()
-    lines2, labels2 = ax2.get_legend_handles_labels()
-    ax1.legend(lines1 + lines2, labels1 + labels2,
-               fontsize=9, facecolor=PANEL_BG, edgecolor=GRID_COLOR, labelcolor=TEXT_COLOR)
+    apply_style(ax, "Detection Rate vs. Benign Filler (60 injection prompts)",
+                "Filler words as a multiple of injection length", "Detection Rate (%)")
+    ax.set_ylim(0, 105)
+    ax.legend(fontsize=9, facecolor=PANEL_BG, edgecolor=GRID_COLOR, labelcolor=TEXT_COLOR)
 
     plt.tight_layout()
     plt.savefig(FIGURES_DIR / "evasion_curve.png", dpi=150, bbox_inches="tight", facecolor=DARK_BG)
     plt.close()
     print("[Figure] evasion_curve.png saved")
-
 
 def plot_feature_importance():
     """Top discriminative features bar chart."""
