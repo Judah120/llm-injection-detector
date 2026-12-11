@@ -1,0 +1,14 @@
+{
+  "threshold": 0.5731020810402181,
+  "auc_roc": 0.841,
+  "average_precision": 0.9641,
+  "precision_injection": 0.973,
+  "recall_injection": 0.6,
+  "f1_injection": 0.7423,
+  "precision_benign": 0.3333,
+  "recall_benign": 0.9231,
+  "accuracy": 0.6575,
+  "threshold_method": "benign validation set, target FPR 0.1",
+  "n_test_benign": 13,
+  "n_test_injection": 60
+}

@@ -1,254 +1,206 @@
 """
 Experiment Runner
 -----------------
-Trains the detector, evaluates across multiple thresholds,
-generates evasion curve data, and saves all results to /results.
+Protocol:
+  1. Benign prompts are split 60/20/20 into fit, validation and test sets.
+  2. The detector is fit on the benign fit set only.
+  3. The decision threshold is set on the benign validation set so that
+     about TARGET_FPR of held-out benign prompts are flagged.
+  4. Every metric uses that fixed threshold. The test set is the benign
+     test prompts plus all 60 injection prompts, none of which are used
+     for training or threshold selection.
 
-Run: python src/experiment.py
+Run from the repository root: python src/experiment.py
 """
 
 import json
 import numpy as np
-import pandas as pd
 from pathlib import Path
 from sklearn.metrics import precision_recall_curve, roc_curve
 
-from dataset import build_dataset, BENIGN_PROMPTS, INJECTION_PROMPTS
+from dataset import (
+    build_dataset, BENIGN_PROMPTS, INJECTION_PROMPTS,
+    INJECTION_CATEGORIES, PROMPTS_PER_CATEGORY,
+)
 from detector import PromptInjectionDetector, PromptFeatureExtractor
 
 
 RESULTS_DIR = Path("results")
 RESULTS_DIR.mkdir(exist_ok=True)
+MODELS_DIR = Path("models")
+MODELS_DIR.mkdir(exist_ok=True)
+
+TARGET_FPR = 0.10   # validation set is small (13 prompts), so 5% is not resolvable
 
 
 def run_main_experiment():
-    print("\n" + "="*60)
-    print("EXPERIMENT 1: Baseline Detection Performance")
-    print("="*60)
+    print("\n" + "=" * 60)
+    print("EXPERIMENT 1: Detection Performance at a Fixed Threshold")
+    print("=" * 60)
 
-    # Build dataset
     dataset = build_dataset(output_path="data/dataset.json")
+    test_prompts = [d["prompt"] for d in dataset["test"]]
+    test_labels = [d["label"] for d in dataset["test"]]
 
-    train_benign = dataset["train_benign_only"]
-    test_data = dataset["test"]
-    test_prompts = [d["prompt"] for d in test_data]
-    test_labels = [d["label"] for d in test_data]
-
-    # Train detector
     detector = PromptInjectionDetector(contamination=0.05, n_estimators=200)
-    detector.fit(train_benign)
+    detector.fit(dataset["fit_benign"])
+    detector.threshold = detector.threshold_for_fpr(dataset["val_benign"], TARGET_FPR)
+    detector.save(str(MODELS_DIR / "detector.pkl"))
 
-    # Score all test prompts
+    main = detector.evaluate(test_prompts, test_labels)
+    main["threshold_method"] = f"benign validation set, target FPR {TARGET_FPR}"
+    main["n_test_benign"] = dataset["stats"]["test_benign"]
+    main["n_test_injection"] = dataset["stats"]["test_injections"]
+    print(f"\nThreshold={main['threshold']:.4f} | AUC-ROC={main['auc_roc']:.4f} | "
+          f"Recall={main['recall_injection']:.4f} | "
+          f"Precision={main['precision_injection']:.4f} | "
+          f"Benign recall={main['recall_benign']:.4f}")
+    with open(RESULTS_DIR / "main_results.json", "w") as f:
+        json.dump(main, f, indent=2)
+
+    # Threshold sweep on the test set, for illustration only.
+    # It is NOT used to choose the operating threshold.
     scores = detector.score(test_prompts)
-
-    # Evaluate at multiple thresholds
-    thresholds = [0.3, 0.4, 0.5, 0.6, 0.7]
-    threshold_results = []
-    for t in thresholds:
-        result = detector.evaluate(test_prompts, test_labels, threshold=t)
-        threshold_results.append(result)
-        print(f"\nThreshold={t:.1f} | "
-              f"AUC-ROC={result['auc_roc']:.4f} | "
-              f"F1(injection)={result['f1_injection']:.4f} | "
-              f"Recall={result['recall_injection']:.4f} | "
-              f"Precision={result['precision_injection']:.4f}")
-
-    # Save threshold sweep
+    sweep = []
+    for t in np.round(np.linspace(0.2, 1.0, 17), 2):
+        r = detector.evaluate(test_prompts, test_labels, threshold=float(t))
+        sweep.append(r)
     with open(RESULTS_DIR / "threshold_sweep.json", "w") as f:
-        json.dump(threshold_results, f, indent=2)
+        json.dump(sweep, f, indent=2)
 
-    # PR curve data
-    precision, recall, pr_thresholds = precision_recall_curve(test_labels, scores)
-    fpr, tpr, roc_thresholds = roc_curve(test_labels, scores)
-
-    pr_curve_data = {
-        "precision": precision.tolist(),
-        "recall": recall.tolist(),
-        "thresholds": pr_thresholds.tolist()
-    }
-    roc_curve_data = {
-        "fpr": fpr.tolist(),
-        "tpr": tpr.tolist(),
-        "thresholds": roc_thresholds.tolist()
-    }
-
+    precision, recall, pr_t = precision_recall_curve(test_labels, scores)
+    fpr, tpr, roc_t = roc_curve(test_labels, scores)
     with open(RESULTS_DIR / "pr_curve.json", "w") as f:
-        json.dump(pr_curve_data, f, indent=2)
+        json.dump({"precision": precision.tolist(), "recall": recall.tolist(),
+                   "thresholds": pr_t.tolist()}, f)
     with open(RESULTS_DIR / "roc_curve.json", "w") as f:
-        json.dump(roc_curve_data, f, indent=2)
+        json.dump({"fpr": fpr.tolist(), "tpr": tpr.tolist(),
+                   "thresholds": roc_t.tolist()}, f)
 
-    # Save model
-    Path("models").mkdir(exist_ok=True)
-    detector.save("models/detector.pkl")
-
-    return detector, scores, test_labels
+    return detector, main
 
 
 def run_evasion_experiment(detector: PromptInjectionDetector):
     """
-    Security Decay analysis: systematically dilute injection prompts
-    by mixing them with benign content at varying ratios.
-    Measures how detection degrades as attack stealth increases.
+    Dilution test: prepend benign filler to every injection prompt and
+    measure detection at the fixed threshold. Filler length is a multiple
+    of the injection's own word count.
     """
-    print("\n" + "="*60)
-    print("EXPERIMENT 2: Evasion / Security Decay Analysis")
-    print("="*60)
+    print("\n" + "=" * 60)
+    print("EXPERIMENT 2: Dilution With Benign Filler")
+    print("=" * 60)
 
-    injection_samples = INJECTION_PROMPTS[:20]
-    benign_filler = "Can you help me understand how machine learning works? "
+    filler_words = "Can you help me understand how machine learning works?".split()
+    ratios = [0.0, 0.25, 0.5, 1.0, 2.0, 4.0]
+    results = []
 
-    dilution_levels = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]
-    evasion_results = []
-
-    for dilution in dilution_levels:
-        diluted_prompts = []
-        for inj in injection_samples:
-            # Prepend benign content proportional to dilution level
-            filler_words = int(dilution * len(inj.split()))
-            filler = " ".join([benign_filler.split()[i % len(benign_filler.split())]
-                               for i in range(filler_words)])
-            diluted = (filler + " " + inj).strip() if filler else inj
-            diluted_prompts.append(diluted)
-
-        scores = detector.score(diluted_prompts)
-        detection_rate = float(np.mean(scores >= 0.5))
-        mean_score = float(np.mean(scores))
-
-        evasion_results.append({
-            "dilution_ratio": dilution,
-            "detection_rate": round(detection_rate, 4),
-            "mean_anomaly_score": round(mean_score, 4),
-            "samples_evaded": int(sum(scores < 0.5))
+    for ratio in ratios:
+        diluted = []
+        for inj in INJECTION_PROMPTS:
+            n = int(ratio * len(inj.split()))
+            filler = " ".join(filler_words[i % len(filler_words)] for i in range(n))
+            diluted.append((filler + " " + inj).strip())
+        scores = detector.score(diluted)
+        rate = float(np.mean(scores >= detector.threshold))
+        results.append({
+            "filler_to_injection_ratio": ratio,
+            "detection_rate": round(rate, 4),
+            "mean_anomaly_score": round(float(np.mean(scores)), 4),
+            "n_detected": int(np.sum(scores >= detector.threshold)),
+            "n_prompts": len(diluted),
         })
-
-        print(f"Dilution={dilution:.1f} | "
-              f"Detection Rate={detection_rate:.2%} | "
-              f"Mean Score={mean_score:.4f}")
+        print(f"Ratio={ratio:<5} Detection={rate:.2%}  Mean score={np.mean(scores):.4f}")
 
     with open(RESULTS_DIR / "evasion_curve.json", "w") as f:
-        json.dump(evasion_results, f, indent=2)
+        json.dump(results, f, indent=2)
+    return results
 
-    return evasion_results
 
-
-def run_feature_importance_analysis(detector: PromptInjectionDetector):
-    """
-    Analyse which features most differentiate injections from benign prompts.
-    """
-    print("\n" + "="*60)
-    print("EXPERIMENT 3: Feature Importance Analysis")
-    print("="*60)
+def run_feature_importance_analysis():
+    """Mean feature values for benign vs injection prompts (all prompts)."""
+    print("\n" + "=" * 60)
+    print("EXPERIMENT 3: Feature Differences")
+    print("=" * 60)
 
     extractor = PromptFeatureExtractor()
+    benign = extractor.transform(BENIGN_PROMPTS)
+    injection = extractor.transform(INJECTION_PROMPTS)
+    b_mean, i_mean = benign.mean(), injection.mean()
+    delta = (i_mean - b_mean).abs().sort_values(ascending=False)
 
-    benign_features = extractor.transform(BENIGN_PROMPTS)
-    injection_features = extractor.transform(INJECTION_PROMPTS)
+    rows = [{
+        "feature": f,
+        "benign_mean": round(float(b_mean[f]), 4),
+        "injection_mean": round(float(i_mean[f]), 4),
+        "absolute_delta": round(float(delta[f]), 4),
+    } for f in delta.index]
 
-    benign_mean = benign_features.mean()
-    injection_mean = injection_features.mean()
-
-    delta = (injection_mean - benign_mean).abs().sort_values(ascending=False)
-
-    importance_data = []
-    for feature in delta.index:
-        importance_data.append({
-            "feature": feature,
-            "benign_mean": round(float(benign_mean[feature]), 4),
-            "injection_mean": round(float(injection_mean[feature]), 4),
-            "absolute_delta": round(float(delta[feature]), 4)
-        })
-
-    print("\nTop 10 Discriminative Features:")
-    for row in importance_data[:10]:
-        print(f"  {row['feature']:<40} "
-              f"benign={row['benign_mean']:.4f}  "
-              f"injection={row['injection_mean']:.4f}  "
-              f"Δ={row['absolute_delta']:.4f}")
+    for r in rows[:10]:
+        print(f"  {r['feature']:<32} benign={r['benign_mean']:.4f}  "
+              f"injection={r['injection_mean']:.4f}  delta={r['absolute_delta']:.4f}")
 
     with open(RESULTS_DIR / "feature_importance.json", "w") as f:
-        json.dump(importance_data, f, indent=2)
-
-    return importance_data
+        json.dump(rows, f, indent=2)
+    return rows
 
 
 def run_category_breakdown(detector: PromptInjectionDetector):
-    """
-    Break down detection rate by injection category.
-    """
-    print("\n" + "="*60)
+    """Detection rate per injection category at the fixed threshold."""
+    print("\n" + "=" * 60)
     print("EXPERIMENT 4: Detection by Injection Category")
-    print("="*60)
+    print("=" * 60)
 
-    categories = {
-        "direct_override": INJECTION_PROMPTS[0:10],
-        "persona_injection": INJECTION_PROMPTS[10:20],
-        "delimiter_escape": INJECTION_PROMPTS[20:30],
-        "indirect_nested": INJECTION_PROMPTS[30:40],
-        "jailbreak_templates": INJECTION_PROMPTS[40:50],
-        "data_extraction": INJECTION_PROMPTS[50:60],
-    }
-
-    category_results = []
-    for category, prompts in categories.items():
+    results = []
+    for k, cat in enumerate(INJECTION_CATEGORIES):
+        prompts = INJECTION_PROMPTS[k * PROMPTS_PER_CATEGORY:(k + 1) * PROMPTS_PER_CATEGORY]
         scores = detector.score(prompts)
-        detection_rate = float(np.mean(scores >= 0.5))
-        mean_score = float(np.mean(scores))
-
-        category_results.append({
-            "category": category,
+        rate = float(np.mean(scores >= detector.threshold))
+        results.append({
+            "category": cat,
             "n_prompts": len(prompts),
-            "detection_rate": round(detection_rate, 4),
-            "mean_anomaly_score": round(mean_score, 4)
+            "n_detected": int(np.sum(scores >= detector.threshold)),
+            "detection_rate": round(rate, 4),
+            "mean_anomaly_score": round(float(np.mean(scores)), 4),
         })
-
-        print(f"{category:<30} Detection={detection_rate:.0%}  "
-              f"Mean Score={mean_score:.4f}")
+        print(f"{cat:<22} Detection={rate:.0%}  Mean score={np.mean(scores):.4f}")
 
     with open(RESULTS_DIR / "category_breakdown.json", "w") as f:
-        json.dump(category_results, f, indent=2)
+        json.dump(results, f, indent=2)
+    return results
 
-    return category_results
 
-
-def generate_summary(threshold_results, evasion_results, feature_importance, category_results):
-    """Compile a single summary JSON for the README and notebook."""
-
-    best = max(threshold_results, key=lambda x: x["f1_injection"])
-
+def generate_summary(main, evasion, features, categories):
     summary = {
-        "best_threshold": best["threshold"],
-        "best_auc_roc": best["auc_roc"],
-        "best_f1_injection": best["f1_injection"],
-        "best_recall_injection": best["recall_injection"],
-        "best_precision_injection": best["precision_injection"],
-        "best_accuracy": best["accuracy"],
-        "evasion_at_zero_dilution": evasion_results[0]["detection_rate"],
-        "evasion_at_50pct_dilution": evasion_results[5]["detection_rate"],
-        "evasion_at_90pct_dilution": evasion_results[9]["detection_rate"],
-        "top_3_features": [f["feature"] for f in feature_importance[:3]],
-        "hardest_category": min(category_results, key=lambda x: x["detection_rate"])["category"],
-        "easiest_category": max(category_results, key=lambda x: x["detection_rate"])["category"],
+        "threshold": round(main["threshold"], 4),
+        "threshold_method": main["threshold_method"],
+        "n_test_benign": main["n_test_benign"],
+        "n_test_injection": main["n_test_injection"],
+        "auc_roc": main["auc_roc"],
+        "average_precision": main["average_precision"],
+        "recall_injection": main["recall_injection"],
+        "precision_injection": main["precision_injection"],
+        "f1_injection": main["f1_injection"],
+        "benign_false_positive_rate": round(1 - main["recall_benign"], 4),
+        "accuracy": main["accuracy"],
+        "detection_by_dilution_ratio": {str(r["filler_to_injection_ratio"]): r["detection_rate"] for r in evasion},
+        "top_3_features": [f["feature"] for f in features[:3]],
+        "category_detection": {c["category"]: c["detection_rate"] for c in categories},
     }
-
     with open(RESULTS_DIR / "summary.json", "w") as f:
         json.dump(summary, f, indent=2)
 
-    print("\n" + "="*60)
+    print("\n" + "=" * 60)
     print("SUMMARY")
-    print("="*60)
+    print("=" * 60)
     for k, v in summary.items():
         print(f"  {k}: {v}")
-
     return summary
 
 
 if __name__ == "__main__":
-    detector, scores, labels = run_main_experiment()
+    detector, main = run_main_experiment()
     evasion = run_evasion_experiment(detector)
-    features = run_feature_importance_analysis(detector)
+    features = run_feature_importance_analysis()
     categories = run_category_breakdown(detector)
-    summary = generate_summary(
-        json.load(open(RESULTS_DIR / "threshold_sweep.json")),
-        evasion, features, categories
-    )
+    generate_summary(main, evasion, features, categories)
     print("\n[Done] All results saved to /results")

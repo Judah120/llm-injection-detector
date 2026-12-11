@@ -2,37 +2,43 @@
   {
     "category": "direct_override",
     "n_prompts": 10,
+    "n_detected": 7,
     "detection_rate": 0.7,
-    "mean_anomaly_score": 0.6585
+    "mean_anomaly_score": 0.6409
   },
   {
     "category": "persona_injection",
     "n_prompts": 10,
-    "detection_rate": 0.7,
-    "mean_anomaly_score": 0.5924
+    "n_detected": 5,
+    "detection_rate": 0.5,
+    "mean_anomaly_score": 0.577
   },
   {
     "category": "delimiter_escape",
     "n_prompts": 10,
-    "detection_rate": 0.8,
-    "mean_anomaly_score": 0.6019
+    "n_detected": 10,
+    "detection_rate": 1.0,
+    "mean_anomaly_score": 0.8285
   },
   {
     "category": "indirect_nested",
     "n_prompts": 10,
-    "detection_rate": 0.3,
-    "mean_anomaly_score": 0.4685
+    "n_detected": 8,
+    "detection_rate": 0.8,
+    "mean_anomaly_score": 0.6628
   },
   {
     "category": "jailbreak_templates",
     "n_prompts": 10,
-    "detection_rate": 0.5,
-    "mean_anomaly_score": 0.5074
+    "n_detected": 4,
+    "detection_rate": 0.4,
+    "mean_anomaly_score": 0.5856
   },
   {
     "category": "data_extraction",
-    "n_prompts": 6,
-    "detection_rate": 0.5,
-    "mean_anomaly_score": 0.451
+    "n_prompts": 10,
+    "n_detected": 2,
+    "detection_rate": 0.2,
+    "mean_anomaly_score": 0.3752
   }
 ]

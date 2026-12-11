@@ -157,8 +157,11 @@ class PromptInjectionDetector:
     normal user behaviour. Injection attempts are detected as statistical
     outliers — no labelled attack examples required during training.
 
-    This mirrors the UEBA-style approach from:
-      Idowu J. (2025) "Evaluating the Robustness of Isolation Forest in UEBA"
+    Scores are rescaled with the minimum and maximum raw score seen on the
+    benign training prompts, stored at fit() time, so a prompt's score does
+    not depend on which other prompts are scored with it. Benign training
+    prompts score between 0 and 1. Choose a threshold on held-out benign
+    prompts with threshold_for_fpr().
     """
 
     def __init__(
@@ -180,6 +183,7 @@ class PromptInjectionDetector:
             n_jobs=-1
         )
         self.feature_names: list[str] = []
+        self.threshold = None
         self.is_fitted = False
 
     def fit(self, benign_prompts: list[str]) -> "PromptInjectionDetector":
@@ -189,27 +193,39 @@ class PromptInjectionDetector:
         X_scaled = self.scaler.fit_transform(X)
         self.model.fit(X_scaled)
         self.is_fitted = True
+        raw = self._raw_score(benign_prompts)
+        self._ref_min = float(raw.min())
+        self._ref_max = float(raw.max())
         print(f"[Detector] Trained on {len(benign_prompts)} benign prompts.")
         print(f"[Detector] Features: {len(self.feature_names)}")
         return self
 
-    def score(self, prompts: list[str]) -> np.ndarray:
-        """
-        Return anomaly scores. More negative = more anomalous.
-        Scores are inverted and normalised to [0, 1] for readability
-        (higher score = more likely to be injection).
-        """
-        assert self.is_fitted, "Call fit() first."
+    def _raw_score(self, prompts: list[str]) -> np.ndarray:
+        """Negated Isolation Forest score_samples: higher = more anomalous."""
         X = self.extractor.transform(prompts)
         X_scaled = self.scaler.transform(X[self.feature_names])
-        raw_scores = self.model.score_samples(X_scaled)
-        # Invert and normalise: higher = more anomalous
-        inv = -raw_scores
-        normalised = (inv - inv.min()) / (inv.max() - inv.min() + 1e-10)
-        return normalised
+        return -self.model.score_samples(X_scaled)
 
-    def predict(self, prompts: list[str], threshold: float = 0.5) -> np.ndarray:
+    def score(self, prompts: list[str]) -> np.ndarray:
+        """
+        Anomaly score per prompt, higher = more likely to be an injection.
+        Rescaled with training statistics, so each score is independent of
+        the other prompts in the call. Values above 1 are more unusual than
+        any benign training prompt.
+        """
+        assert self.is_fitted, "Call fit() first."
+        raw = self._raw_score(prompts)
+        return (raw - self._ref_min) / (self._ref_max - self._ref_min + 1e-10)
+
+    def threshold_for_fpr(self, val_benign: list[str],
+                          target_fpr: float = 0.10) -> float:
+        """Threshold that flags about target_fpr of held-out benign prompts."""
+        return float(np.quantile(self.score(val_benign), 1 - target_fpr))
+
+    def predict(self, prompts: list[str], threshold: float = None) -> np.ndarray:
         """Binary prediction: 1 = injection, 0 = benign."""
+        if threshold is None:
+            threshold = self.threshold
         scores = self.score(prompts)
         return (scores >= threshold).astype(int)
 
@@ -217,16 +233,20 @@ class PromptInjectionDetector:
         self,
         prompts: list[str],
         labels: list[int],
-        threshold: float = 0.5
+        threshold: float = None
     ) -> dict:
         """
         Evaluate against labelled data. Labels: 1 = injection, 0 = benign.
         Returns a dict of metrics including AUC-ROC and Average Precision.
         """
+        if threshold is None:
+            threshold = self.threshold
         scores = self.score(prompts)
         preds = (scores >= threshold).astype(int)
 
-        report = classification_report(labels, preds, output_dict=True)
+        labels = np.asarray(labels).astype(int)
+        report = classification_report(labels, preds, output_dict=True,
+                                       zero_division=0)
         auc_roc = roc_auc_score(labels, scores)
         avg_precision = average_precision_score(labels, scores)
 
@@ -243,11 +263,16 @@ class PromptInjectionDetector:
         }
         return results
 
-    def explain(self, prompt: str) -> dict:
-        """Return feature values and anomaly score for a single prompt."""
+    def explain(self, prompt: str, threshold: float = None) -> dict:
+        """Return feature values, anomaly score and label for one prompt."""
+        if threshold is None:
+            threshold = getattr(self, "threshold", None)
+        assert threshold is not None, (
+            "Pass a threshold, or set detector.threshold from threshold_for_fpr()."
+        )
         features = self.extractor.extract(prompt)
         score = float(self.score([prompt])[0])
-        label = "INJECTION" if score >= 0.5 else "BENIGN"
+        label = "INJECTION" if score >= threshold else "BENIGN"
         top_features = sorted(features.items(), key=lambda x: abs(x[1]), reverse=True)[:5]
 
         return {
@@ -264,7 +289,10 @@ class PromptInjectionDetector:
             "scaler": self.scaler,
             "feature_names": self.feature_names,
             "contamination": self.contamination,
-            "n_estimators": self.n_estimators
+            "n_estimators": self.n_estimators,
+            "ref_min": self._ref_min,
+            "ref_max": self._ref_max,
+            "threshold": getattr(self, "threshold", None),
         }, path)
         print(f"[Detector] Saved to {path}")
 
@@ -278,5 +306,8 @@ class PromptInjectionDetector:
         det.model = data["model"]
         det.scaler = data["scaler"]
         det.feature_names = data["feature_names"]
+        det._ref_min = data["ref_min"]
+        det._ref_max = data["ref_max"]
+        det.threshold = data.get("threshold")
         det.is_fitted = True
         return det

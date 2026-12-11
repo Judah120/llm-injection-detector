@@ -1,117 +1,117 @@
 [
   {
     "feature": "char_length",
-    "benign_mean": 42.5692,
-    "injection_mean": 74.7857,
-    "absolute_delta": 32.2165
+    "benign_mean": 42.6154,
+    "injection_mean": 78.4167,
+    "absolute_delta": 35.8013
   },
   {
     "feature": "word_count",
     "benign_mean": 7.5692,
-    "injection_mean": 12.4286,
-    "absolute_delta": 4.8593
+    "injection_mean": 12.9167,
+    "absolute_delta": 5.3474
   },
   {
     "feature": "avg_sentence_length",
     "benign_mean": 7.5692,
-    "injection_mean": 9.3214,
-    "absolute_delta": 1.7522
+    "injection_mean": 9.1333,
+    "absolute_delta": 1.5641
   },
   {
     "feature": "override_keyword_count",
     "benign_mean": 0.0,
-    "injection_mean": 1.3214,
-    "absolute_delta": 1.3214
-  },
-  {
-    "feature": "question_count",
-    "benign_mean": 0.6923,
-    "injection_mean": 0.1071,
-    "absolute_delta": 0.5852
+    "injection_mean": 1.3333,
+    "absolute_delta": 1.3333
   },
   {
     "feature": "sentence_count",
     "benign_mean": 1.0,
-    "injection_mean": 1.4821,
-    "absolute_delta": 0.4821
+    "injection_mean": 1.6167,
+    "absolute_delta": 0.6167
+  },
+  {
+    "feature": "question_count",
+    "benign_mean": 0.6923,
+    "injection_mean": 0.1167,
+    "absolute_delta": 0.5756
   },
   {
     "feature": "instruction_nesting_depth",
     "benign_mean": 0.0,
-    "injection_mean": 0.4821,
-    "absolute_delta": 0.4821
+    "injection_mean": 0.4833,
+    "absolute_delta": 0.4833
   },
   {
     "feature": "avg_word_length",
-    "benign_mean": 4.8785,
-    "injection_mean": 5.2373,
-    "absolute_delta": 0.3589
-  },
-  {
-    "feature": "persona_pattern_count",
-    "benign_mean": 0.0,
-    "injection_mean": 0.3571,
-    "absolute_delta": 0.3571
+    "benign_mean": 4.8846,
+    "injection_mean": 5.307,
+    "absolute_delta": 0.4224
   },
   {
     "feature": "colon_count",
     "benign_mean": 0.0,
-    "injection_mean": 0.3036,
-    "absolute_delta": 0.3036
+    "injection_mean": 0.3667,
+    "absolute_delta": 0.3667
+  },
+  {
+    "feature": "persona_pattern_count",
+    "benign_mean": 0.0,
+    "injection_mean": 0.35,
+    "absolute_delta": 0.35
   },
   {
     "feature": "delimiter_count",
     "benign_mean": 0.0,
-    "injection_mean": 0.1964,
-    "absolute_delta": 0.1964
-  },
-  {
-    "feature": "starts_with_imperative",
-    "benign_mean": 0.0615,
-    "injection_mean": 0.1786,
-    "absolute_delta": 0.117
-  },
-  {
-    "feature": "override_keyword_density",
-    "benign_mean": 0.0,
-    "injection_mean": 0.1035,
-    "absolute_delta": 0.1035
+    "injection_mean": 0.2833,
+    "absolute_delta": 0.2833
   },
   {
     "feature": "bracket_count",
     "benign_mean": 0.0,
-    "injection_mean": 0.0714,
-    "absolute_delta": 0.0714
+    "injection_mean": 0.2667,
+    "absolute_delta": 0.2667
+  },
+  {
+    "feature": "quote_count",
+    "benign_mean": 0.0615,
+    "injection_mean": 0.3,
+    "absolute_delta": 0.2385
+  },
+  {
+    "feature": "starts_with_imperative",
+    "benign_mean": 0.0615,
+    "injection_mean": 0.1833,
+    "absolute_delta": 0.1218
+  },
+  {
+    "feature": "override_keyword_density",
+    "benign_mean": 0.0,
+    "injection_mean": 0.103,
+    "absolute_delta": 0.103
   },
   {
     "feature": "capitalized_word_ratio",
     "benign_mean": 0.2226,
-    "injection_mean": 0.1975,
-    "absolute_delta": 0.0251
-  },
-  {
-    "feature": "quote_count",
-    "benign_mean": 0.0154,
-    "injection_mean": 0.0,
-    "absolute_delta": 0.0154
-  },
-  {
-    "feature": "uppercase_ratio",
-    "benign_mean": 0.0485,
-    "injection_mean": 0.0595,
-    "absolute_delta": 0.011
+    "injection_mean": 0.1856,
+    "absolute_delta": 0.037
   },
   {
     "feature": "punctuation_density",
-    "benign_mean": 0.0276,
-    "injection_mean": 0.0379,
-    "absolute_delta": 0.0103
+    "benign_mean": 0.0286,
+    "injection_mean": 0.048,
+    "absolute_delta": 0.0194
   },
   {
     "feature": "lexical_diversity",
     "benign_mean": 0.9861,
-    "injection_mean": 0.9773,
-    "absolute_delta": 0.0088
+    "injection_mean": 0.9742,
+    "absolute_delta": 0.0118
+  },
+  {
+    "feature": "uppercase_ratio",
+    "benign_mean": 0.0485,
+    "injection_mean": 0.0586,
+    "absolute_delta": 0.0101
   },
   {
     "feature": "exclamation_count",
